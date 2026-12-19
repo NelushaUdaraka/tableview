@@ -10,6 +10,7 @@ import type {
 } from '@shared/types'
 import type { SavedTab, SavedTabs } from '@shared/uiState'
 import type { TableCache } from '../lib/tableCache'
+import type { AppliedFilters } from '../lib/tableFilters'
 import type { ActivityCache } from '../lib/activity'
 import type { EditorPlace } from '../components/SqlEditor.vue'
 import type { ResultsPlace } from '../components/ResultsPanel.vue'
@@ -129,6 +130,12 @@ export interface TableTab {
    * table altered under it — keeps the same columns out of view.
    */
   hiddenColumns?: string[]
+  /**
+   * The filter the table was last read through, brought back from the last
+   * session. Used only by a view with no page cached — once a page is read,
+   * its own record of the filter (`cache.applied`) is the one that counts.
+   */
+  restoredFilters?: AppliedFilters
   /**
    * The page the browser last had on screen, and how it was scrolled, so
    * reselecting this tab shows it again straight away, as it was left — read
@@ -1009,6 +1016,18 @@ export const useTabStore = defineStore('tabs', () => {
 
   // --- across restarts -------------------------------------------------------
 
+  /**
+   * The filter a table tab keeps across a restart: what its last read went
+   * through, or — for a tab not shown since it was restored — what it was
+   * restored with.
+   */
+  function savedFiltersOf(tab: TableTab): Pick<SavedTab, 'filters' | 'rawWhere'> {
+    const applied = tab.cache ? tab.cache.applied : tab.restoredFilters
+    if (applied?.rawWhere) return { rawWhere: applied.rawWhere }
+    if (applied?.filters?.length) return { filters: applied.filters.map((filter) => ({ ...filter })) }
+    return {}
+  }
+
   function savedTabFrom(tab: Tab): SavedTab {
     const common = { title: tab.title, showRowPanel: tab.showRowPanel }
     if (tab.kind === 'activity') return { kind: 'activity', ...common }
@@ -1020,7 +1039,8 @@ export const useTabStore = defineStore('tabs', () => {
         table: tab.table,
         objectType: tab.objectType,
         view: tab.view,
-        ...(tab.hiddenColumns?.length ? { hiddenColumns: [...tab.hiddenColumns] } : {})
+        ...(tab.hiddenColumns?.length ? { hiddenColumns: [...tab.hiddenColumns] } : {}),
+        ...savedFiltersOf(tab)
       }
     }
     return {
@@ -1072,7 +1092,12 @@ export const useTabStore = defineStore('tabs', () => {
         pendingEdits: 0,
         filterRevision: 0,
         showRowPanel,
-        ...(saved.hiddenColumns?.length ? { hiddenColumns: [...saved.hiddenColumns] } : {})
+        ...(saved.hiddenColumns?.length ? { hiddenColumns: [...saved.hiddenColumns] } : {}),
+        ...(saved.rawWhere
+          ? { restoredFilters: { rawWhere: saved.rawWhere } }
+          : saved.filters?.length
+            ? { restoredFilters: { filters: saved.filters.map((filter) => ({ ...filter })) } }
+            : {})
       }
     }
     // A routine reopens at its stored definition: closing the app asked about

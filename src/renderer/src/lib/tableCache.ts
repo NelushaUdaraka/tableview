@@ -16,6 +16,7 @@
  */
 import { isTagged, type CellValue, type ColumnMeta, type TableFilter, type TableSort } from '@shared/types'
 import type { GridView } from '../components/DataGrid.vue'
+import type { AppliedFilters } from './tableFilters'
 
 export interface TableCache {
   columns: ColumnMeta[]
@@ -28,6 +29,12 @@ export interface TableCache {
   filters: TableFilter[]
   filterMode: 'builder' | 'raw'
   rawWhere: string
+  /**
+   * The filter these rows were actually read through, taken when the read was
+   * asked for — the bar above can have been edited since. This, not the bar,
+   * is what the tab keeps across a restart.
+   */
+  applied: AppliedFilters | null
   showFilters: boolean
   durationMs: number
   sql: string

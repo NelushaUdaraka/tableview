@@ -19,3 +19,20 @@ export function readsFiltered(state: FilterState): boolean {
   if (state.filterMode === 'raw' && state.rawWhere.trim() !== '') return true
   return state.filters.length > 0
 }
+
+/**
+ * The filter a read went through, as a tab keeps it across a restart: the raw
+ * `WHERE` when that is what was used, the builder's rows otherwise, and null
+ * when the read was not filtered at all. The same choice `readsFiltered`
+ * makes, so what comes back is what was on screen.
+ */
+export interface AppliedFilters {
+  filters?: TableFilter[]
+  rawWhere?: string
+}
+
+export function appliedFilters(state: FilterState): AppliedFilters | null {
+  if (state.filterMode === 'raw' && state.rawWhere.trim() !== '') return { rawWhere: state.rawWhere }
+  if (state.filters.length > 0) return { filters: state.filters.map((filter) => ({ ...filter })) }
+  return null
+}

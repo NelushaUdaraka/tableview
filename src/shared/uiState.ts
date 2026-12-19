@@ -8,7 +8,7 @@
  * those writes, so two windows remembering different tables do not undo one
  * another.
  */
-import type { RoutineSource, SchemaObjectType } from './types'
+import { FILTER_OPERATORS, type RoutineSource, type SchemaObjectType, type TableFilter } from './types'
 
 export type SidebarPanel = 'objects' | 'search' | 'history' | 'saved'
 
@@ -56,6 +56,13 @@ export interface SavedTab {
   objectType?: SchemaObjectType
   view?: 'data' | 'structure'
   hiddenColumns?: string[]
+  /**
+   * The filter the table was last read through: the builder's rows, or the
+   * raw `WHERE` (which wins when both are present). Only what was applied —
+   * a filter drafted and never run is not kept.
+   */
+  filters?: TableFilter[]
+  rawWhere?: string
 }
 
 export interface SavedPane {
@@ -112,6 +119,35 @@ function text(value: unknown): value is string {
   return typeof value === 'string'
 }
 
+function savedFilter(raw: unknown): TableFilter | null {
+  if (!raw || typeof raw !== 'object') return null
+  const filter = raw as Record<string, unknown>
+  if (!text(filter.column) || !filter.column) return null
+  if (!FILTER_OPERATORS.includes(filter.operator as TableFilter['operator'])) return null
+  return {
+    column: filter.column,
+    operator: filter.operator as TableFilter['operator'],
+    ...(text(filter.value) ? { value: filter.value } : {}),
+    ...(text(filter.value2) ? { value2: filter.value2 } : {}),
+    ...(filter.conjunction === 'AND' || filter.conjunction === 'OR'
+      ? { conjunction: filter.conjunction }
+      : {})
+  }
+}
+
+/**
+ * A table tab's filter, read back. A filter row that no longer makes sense is
+ * dropped with the rest of its set rather than alone: the rows that are left
+ * would answer a different question than the one that was asked.
+ */
+function savedFilters(tab: Record<string, unknown>): Pick<SavedTab, 'filters' | 'rawWhere'> {
+  if (text(tab.rawWhere) && tab.rawWhere.trim() !== '') return { rawWhere: tab.rawWhere }
+  if (!Array.isArray(tab.filters) || tab.filters.length === 0) return {}
+  const filters = tab.filters.map(savedFilter)
+  if (filters.some((filter) => filter === null)) return {}
+  return { filters: filters as TableFilter[] }
+}
+
 function savedTab(raw: unknown): SavedTab | null {
   if (!raw || typeof raw !== 'object') return null
   const tab = raw as Record<string, unknown>
@@ -134,7 +170,8 @@ function savedTab(raw: unknown): SavedTab | null {
       view: tab.view === 'structure' ? 'structure' : 'data',
       ...(Array.isArray(tab.hiddenColumns)
         ? { hiddenColumns: tab.hiddenColumns.filter(text) }
-        : {})
+        : {}),
+      ...savedFilters(tab)
     }
   }
   if (tab.kind === 'query') {

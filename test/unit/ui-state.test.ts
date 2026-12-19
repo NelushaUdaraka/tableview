@@ -191,6 +191,41 @@ describe('saved tabs', () => {
     expect(normalizeSavedTabs('x')).toBeNull()
   })
 
+  it('reads back a table tab’s filter, and drops a set with a broken row whole', () => {
+    const table = (extra: Record<string, unknown>) =>
+      normalizeSavedTabs({
+        panes: [{ tabs: [{ kind: 'table', schema: 'dbo', table: 'Orders', ...extra }], active: 0 }]
+      })?.panes[0].tabs[0]
+
+    expect(
+      table({
+        filters: [
+          { column: 'status', operator: '=', value: 'open', junk: 1 },
+          { column: 'total', operator: 'between', value: '1', value2: '9', conjunction: 'OR' }
+        ]
+      })
+    ).toMatchObject({
+      filters: [
+        { column: 'status', operator: '=', value: 'open' },
+        { column: 'total', operator: 'between', value: '1', value2: '9', conjunction: 'OR' }
+      ]
+    })
+    expect(table({ filters: [{ column: 'status', operator: 'is null' }] })?.filters).toEqual([
+      { column: 'status', operator: 'is null' }
+    ])
+    const broken = table({
+      filters: [
+        { column: 'status', operator: '=', value: 'open' },
+        { column: 'total', operator: 'roughly' }
+      ]
+    })
+    expect(broken).not.toHaveProperty('filters')
+    expect(table({ rawWhere: 'total > 5', filters: [{ column: 'a', operator: '=' }] })).toMatchObject({
+      rawWhere: 'total > 5'
+    })
+    expect(table({ rawWhere: '   ' })).not.toHaveProperty('rawWhere')
+  })
+
   it('reads back an activity monitor tab', () => {
     expect(
       normalizeSavedTabs({ panes: [{ tabs: [{ kind: 'activity', showRowPanel: false }], active: 0 }] })

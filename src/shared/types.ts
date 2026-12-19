@@ -629,6 +629,25 @@ export type FilterOperator =
   | 'is null'
   | 'is not null'
 
+export const FILTER_OPERATORS: readonly FilterOperator[] = [
+  '=',
+  '!=',
+  '<',
+  '<=',
+  '>',
+  '>=',
+  'like',
+  'not like',
+  'starts with',
+  'ends with',
+  'contains',
+  'in',
+  'not in',
+  'between',
+  'is null',
+  'is not null'
+]
+
 export interface TableFilter {
   column: string
   operator: FilterOperator

@@ -63,7 +63,11 @@ rather than folding it away.
   parameters**, and `contains`/`starts with`/`ends with` escape LIKE wildcards. **Clear filters**
   in the filter bar takes every filter away at once — the builder's rows and the raw `WHERE` —
   and reads the table again only if the rows on screen went through one; a filter that was only
-  drafted goes without a round trip
+  drafted goes without a round trip. The builder opens with one row ready to fill in; until it is
+  edited that row is only a prompt — it is not sent with a read (an untouched `= ''` would quietly
+  empty the page), does not mark the *Filter* button, and is not kept with the tab. Removing it,
+  or *Clear filters*, leaves the builder empty on purpose. The filter a table was last read
+  through comes back after a reconnect or a restart (see [workspace](workspace.md#open-tabs))
 - Column resize by drag, double-click a divider to fit
 - **Choose the columns on show** — *Columns* in the toolbar ticks off the table's columns, with a
   search for wide tables and *Show all* / *Hide all* (which act on the matches while searching);

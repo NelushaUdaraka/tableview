@@ -4,6 +4,16 @@ What changed in each release of TableView, newest first. The downloads are on th
 [Releases page](https://github.com/NelushaUdaraka/tableview/releases); a version at the top that is
 not there yet is the next release, still being prepared.
 
+## 0.5.0
+
+- A table's filters now come back when you reconnect or restart the app: the filter its rows were
+  last read through (the builder's rows or a raw `WHERE`) is put back, with the filter bar open so
+  you can see why there are fewer rows. A filter you drafted but never applied is not kept.
+- Opening the filter bar now starts it with one filter row ready to fill in, so there is no need to
+  press *Add filter* first. Left untouched, that row filters nothing.
+- Clicking *Connect* on the connection screen no longer nudges the read-only lock and the other
+  buttons along the row while it connects: the spinner now sits inside the button.
+
 ## 0.4.2
 
 - Switching tabs no longer loses your place. A tab you come back to is scrolled where you left

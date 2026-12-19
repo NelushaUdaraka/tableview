@@ -722,13 +722,22 @@ function relativeTime(iso?: string): string {
               >
                 <AppIcon :name="connection.readOnly ? 'lock' : 'lock-open'" :size="15" />
               </button>
+              <!-- The spinner is laid over the label, which keeps its room, so
+                   the button stays as wide as it was and nothing beside it moves. -->
               <button
                 class="btn btn--sm row__connect"
+                :class="{ 'row__connect--busy': connections.connectingId === connection.id }"
                 :disabled="connections.connectingId === connection.id"
+                :aria-busy="connections.connectingId === connection.id"
+                :aria-label="`Connect to ${connection.name}`"
                 @click.stop="open(connection)"
               >
-                <span v-if="connections.connectingId === connection.id" class="spinner"></span>
-                Connect
+                <span class="row__connect-label">Connect</span>
+                <span
+                  v-if="connections.connectingId === connection.id"
+                  class="spinner row__connect-spinner"
+                  aria-hidden="true"
+                ></span>
               </button>
               <!-- Connect is what a row is for; everything else it can do is
                    behind here, and behind a right-click as it always was. -->
@@ -1214,6 +1223,17 @@ function relativeTime(iso?: string): string {
 }
 .row:hover .row__connect:not(:disabled):hover {
   background: var(--accent-hover);
+}
+.row__connect {
+  position: relative;
+}
+.row__connect--busy .row__connect-label {
+  visibility: hidden;
+}
+.row__connect-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
 }
 .row__menu,
 .row__lock {

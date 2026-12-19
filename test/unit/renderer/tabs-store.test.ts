@@ -482,6 +482,7 @@ describe('a tab\'s cached page', () => {
       filters: [],
       filterMode: 'builder',
       rawWhere: '',
+      applied: null,
       showFilters: false,
       durationMs: 12,
       sql: 'SELECT * FROM [dbo].[customers]',
@@ -1192,6 +1193,65 @@ describe('ending a session with a transaction open', () => {
     expect(tabs.hasUnsavedWork).toBe(true)
     tabs.update<QueryTab>(id, { session: none, running: true })
     expect(tabs.hasUnsavedWork).toBe(true)
+  })
+})
+
+describe('a table tab’s filter across a restart', () => {
+  const status = { column: 'status', operator: '=' as const, value: 'open', conjunction: 'AND' as const }
+
+  async function customers(): Promise<{ tabs: ReturnType<typeof useTabStore>; id: string }> {
+    const tabs = useTabStore()
+    await tabs.openTable('c1', 'dbo', 'customers')
+    return { tabs, id: tabs.activeId! }
+  }
+
+  function cacheWith(applied: TableCache['applied'], over: Partial<TableCache> = {}): TableCache {
+    return {
+      columns: [],
+      rows: [],
+      totalRows: 0,
+      offset: 0,
+      pageSize: 100,
+      sorts: [],
+      filters: [],
+      filterMode: 'builder',
+      rawWhere: '',
+      applied,
+      showFilters: true,
+      durationMs: 1,
+      sql: '',
+      grid: { top: 0, left: 0, widths: [] },
+      database: 'db',
+      filterRevision: 0,
+      ...over
+    }
+  }
+
+  it('keeps the filter the rows were read through, not a draft in the bar', async () => {
+    const { tabs, id } = await customers()
+    tabs.update<TableTab>(id, {
+      cache: cacheWith({ filters: [status] }, { filters: [status, { column: 'x', operator: '=' }] })
+    })
+    const saved = tabs.snapshot('c1')!
+    expect(saved.panes[0].tabs[0]).toMatchObject({ filters: [status] })
+
+    setActivePinia(createPinia())
+    const again = useTabStore()
+    expect(again.restore('c1', saved)).toBe(true)
+    expect(again.tabs[0]).toMatchObject({ kind: 'table', restoredFilters: { filters: [status] } })
+    // Not shown since the restart: what it came back with is still what it keeps.
+    expect(again.snapshot('c1')!.panes[0].tabs[0]).toMatchObject({ filters: [status] })
+  })
+
+  it('keeps a raw WHERE, and nothing for a table read unfiltered', async () => {
+    const { tabs, id } = await customers()
+    tabs.update<TableTab>(id, { cache: cacheWith({ rawWhere: 'id > 3' }) })
+    expect(tabs.snapshot('c1')!.panes[0].tabs[0]).toMatchObject({ rawWhere: 'id > 3' })
+
+    tabs.update<TableTab>(id, { cache: cacheWith(null), restoredFilters: { filters: [status] } })
+    const saved = tabs.snapshot('c1')!.panes[0].tabs[0]
+    expect(saved).not.toHaveProperty('filters')
+    expect(saved).not.toHaveProperty('rawWhere')
   })
 })
 

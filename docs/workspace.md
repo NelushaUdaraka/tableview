@@ -131,8 +131,11 @@ breaking the window, and the table intervals are capped at the 200 most recently
 Connecting to a connection reopens the tabs it had open the last time, restarts included: in the
 same panes (a split comes back split), in the same order, with the same tab showing in each and the
 same pane focused, in the database it was left in (below). A query tab comes back with its text and cursor, and is still tied to the saved
-query it was opened from; a table tab with its view (rows or structure), its hidden columns, and
-its auto-refresh interval. Nothing that was *read* comes back — results, pages of rows — and neither
+query it was opened from; a table tab with its view (rows or structure), its hidden columns,
+its auto-refresh interval, and the filter its rows were last read through — the builder's rows or
+the raw `WHERE`, whichever the read used, never a filter only drafted in the bar — with the filter
+bar open to show it. A saved filter row that no longer makes sense (an unknown operator, say) drops
+the whole set rather than leave the rest to answer a different question. Nothing that was *read* comes back — results, pages of rows — and neither
 does anything the app said would be lost: staged table edits, and a routine's unsaved changes (the
 routine reopens at the definition it was last known to have). Closing every tab leaves nothing to
 reopen, so the next connect opens one blank query, as a first one does.

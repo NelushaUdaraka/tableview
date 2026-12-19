@@ -16,6 +16,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  toRaw,
   watch
 } from 'vue'
 import type {
@@ -57,7 +58,7 @@ import {
   type AutoRefreshHold
 } from '../lib/autoRefresh'
 import { readsOnReturn, sameColumns, sameRows } from '../lib/tableCache'
-import { readsFiltered } from '../lib/tableFilters'
+import { appliedFilters, readsFiltered, type AppliedFilters } from '../lib/tableFilters'
 import { reindexStagedEdits } from '../lib/stagedRows'
 import { selectionFigures } from '../lib/selectionFigures'
 import { decodeText, parseDelimited } from '@shared/csv'
@@ -162,6 +163,34 @@ const showFilters = ref(cached?.showFilters ?? false)
  * table is read again.
  */
 const readFiltered = ref(cached ? readsFiltered(cached) : false)
+
+/**
+ * The blank row the builder opens with, for as long as nobody has touched it.
+ *
+ * Opening the filter bar puts one row in it, ready to fill in, rather than an
+ * empty bar and an *Add filter* button to press first. Until it is edited it
+ * is only a prompt: it is not sent with a read (an untouched `= ''` would
+ * quietly throw the page away), it does not light the Filter button, and it
+ * is not kept with the tab. Editing it replaces the row object, which is what
+ * turns it into a real filter. Kept by identity, on the raw objects, since the
+ * ref hands out proxies.
+ */
+const untouchedDrafts = new WeakSet<TableFilter>()
+
+/** The builder's rows that count: every one but an untouched blank. */
+function realFilters(): TableFilter[] {
+  return filters.value.filter((filter) => !untouchedDrafts.has(toRaw(filter)))
+}
+
+/** Puts the blank row in an open builder that has none. */
+function addDraftFilter(): void {
+  const first = structureColumns.value[0]?.name
+  if (!showFilters.value || filterMode.value !== 'builder' || !first) return
+  if (filters.value.length > 0) return
+  const draft: TableFilter = { column: first, operator: '=', value: '', conjunction: 'AND' }
+  untouchedDrafts.add(draft)
+  filters.value = [draft]
+}
 
 /** Rows the grid has picked out; the focused row when nothing else is. */
 const selectedRows = ref<number[]>([])
@@ -374,7 +403,7 @@ function currentDatabase(): string {
 }
 
 /** Keeps this page on the tab, for the next time the tab is picked. */
-function remember(database: string): void {
+function remember(database: string, applied: AppliedFilters | null): void {
   // A read can land after the view has gone, and `props` stops being kept
   // up with it: the tab as the store has it now holds the view it was put
   // away with.
@@ -389,9 +418,10 @@ function remember(database: string): void {
       // Copied out of the live refs: nothing should be able to edit a page
       // that has already been put away.
       sorts: sorts.value.map((sort) => ({ ...sort })),
-      filters: filters.value.map((filter) => ({ ...filter })),
+      filters: realFilters().map((filter) => ({ ...filter })),
       filterMode: filterMode.value,
       rawWhere: rawWhere.value,
+      applied,
       showFilters: showFilters.value,
       durationMs: durationMs.value,
       sql: lastSql.value,
@@ -459,11 +489,13 @@ async function load(resetOffset = false, background = false, auto = false): Prom
   autoReading.value = auto
   if (!auto) busy.begin()
   // Taken now: the filter bar can be edited while the read is out.
-  const filtered = readsFiltered({
-    filters: filters.value,
+  const asked = {
+    filters: realFilters(),
     filterMode: filterMode.value,
     rawWhere: rawWhere.value
-  })
+  }
+  const filtered = readsFiltered(asked)
+  const applied = appliedFilters(asked)
   const database = currentDatabase()
   try {
     const response = await api.fetchTableData({
@@ -473,9 +505,9 @@ async function load(resetOffset = false, background = false, auto = false): Prom
       offset: offset.value,
       limit: pageSize.value,
       sorts: sorts.value,
-      filters: filters.value,
-      filterMode: filterMode.value,
-      rawWhere: rawWhere.value
+      filters: asked.filters,
+      filterMode: asked.filterMode,
+      rawWhere: asked.rawWhere
     })
     if (token !== loadToken) return true
     // A background re-read never pulls rows out from under staged edits: they
@@ -485,7 +517,7 @@ async function load(resetOffset = false, background = false, auto = false): Prom
     accept(response)
     readFiltered.value = filtered
     if (!background) discard()
-    remember(database)
+    remember(database, applied)
     lastReadAt.value = Date.now()
     return true
   } catch (error) {
@@ -631,6 +663,29 @@ function applyTabFilters(): boolean {
   return true
 }
 
+/**
+ * The filter the tab was last read through in the previous session, put back
+ * before its first read. A filter carried on the tab (a foreign key followed
+ * into it) is a newer question and wins.
+ */
+function applyRestoredFilters(): boolean {
+  const restored = props.tab.restoredFilters
+  if (!restored || props.tab.cache) return false
+  if (restored.rawWhere) {
+    filterMode.value = 'raw'
+    rawWhere.value = restored.rawWhere
+  } else if (restored.filters?.length) {
+    filterMode.value = 'builder'
+    filters.value = restored.filters.map((filter) => ({ ...filter }))
+  } else {
+    return false
+  }
+  // Show it, for the same reason as above: fewer rows than expected should
+  // say why.
+  showFilters.value = true
+  return true
+}
+
 onMounted(async () => {
   // A remount starts with no staged edits, so the tab's badge must not claim
   // any left over from the last time this table was open.
@@ -657,6 +712,7 @@ onMounted(async () => {
   const key = structure.value?.primaryKey ?? []
   sorts.value = key.length ? key.map((column) => ({ column, direction: 'asc' as const })) : []
   const filtered = applyTabFilters()
+  if (!filtered) applyRestoredFilters()
   await load()
   // Arriving by way of a foreign key means the row that was asked for is the
   // one now on screen; put it straight into the panel.
@@ -1168,7 +1224,7 @@ function filterByCell(rowIndex: number, columnIndex: number, exclude: boolean): 
         }
 
   void withPendingEdits(() => {
-    filters.value = [...filters.value, { ...filter, conjunction: 'AND' }]
+    filters.value = [...realFilters(), { ...filter, conjunction: 'AND' }]
     filterMode.value = 'builder'
     showFilters.value = true
     return load(true)
@@ -1186,7 +1242,7 @@ function filterOnColumn(columnIndex: number): void {
   if (!column) return
   filterMode.value = 'builder'
   filters.value = [
-    ...filters.value,
+    ...realFilters(),
     { column: column.name, operator: '=', value: '', conjunction: 'AND' }
   ]
   showFilters.value = true
@@ -1197,7 +1253,7 @@ function filterNullity(columnIndex: number, operator: 'is null' | 'is not null')
   const column = columns.value[columnIndex]
   if (!column) return
   void withPendingEdits(() => {
-    filters.value = [...filters.value, { column: column.name, operator, conjunction: 'AND' }]
+    filters.value = [...realFilters(), { column: column.name, operator, conjunction: 'AND' }]
     filterMode.value = 'builder'
     showFilters.value = true
     return load(true)
@@ -1206,8 +1262,11 @@ function filterNullity(columnIndex: number, operator: 'is null' | 'is not null')
 
 /** Something written in the filter bar, or rows on screen that went through a filter. */
 const canClearFilters = computed(
-  () => readFiltered.value || filters.value.length > 0 || rawWhere.value !== ''
+  () => readFiltered.value || realFilters().length > 0 || rawWhere.value !== ''
 )
+
+/** Whether the bar holds a filter worth marking on the Filter button. */
+const hasFilter = computed(() => realFilters().length > 0 || !!rawWhere.value)
 
 /**
  * Takes every filter away — the builder's rows and the raw WHERE together —
@@ -1671,6 +1730,16 @@ defineExpose({
 })
 
 const structureColumns = computed<TableColumn[]>(() => structure.value?.columns ?? [])
+
+// Opening the builder — or switching to it — starts it with one row to fill
+// in; so does the structure arriving under a bar that opened before it. Not
+// the last row being removed, nor *Clear filters*: those empty it on purpose.
+watch(
+  () => [showFilters.value, filterMode.value, structureColumns.value.length] as const,
+  ([open, mode, count], [wasOpen, wasMode, wasCount]) => {
+    if (open && (!wasOpen || mode !== wasMode || (wasCount === 0 && count > 0))) addDraftFilter()
+  }
+)
 </script>
 
 <template>
@@ -1740,14 +1809,14 @@ const structureColumns = computed<TableColumn[]>(() => structure.value?.columns 
       />
       <button
         class="btn data__tool"
-        :class="{ 'btn--armed': showFilters || filters.length > 0 || !!rawWhere }"
+        :class="{ 'btn--armed': showFilters || hasFilter }"
         title="Filter the rows"
         aria-label="Filter"
         @click="showFilters = !showFilters"
       >
         <AppIcon name="filter" :size="14" />
         <span class="data__label">Filter</span>
-        <span v-if="filters.length || rawWhere" class="data__dot"></span>
+        <span v-if="hasFilter" class="data__dot"></span>
       </button>
       <!-- Hiding a column asks the server nothing: the page is already read
            whole, so the picker changes the grid the moment a box is ticked. -->

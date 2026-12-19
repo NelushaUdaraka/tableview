@@ -329,6 +329,16 @@ await waitFor(`document.querySelector('.data__rows')?.textContent.includes('5 ro
 await ev(`[...document.querySelectorAll('.data__toolbar .btn')].find(b => b.textContent.trim() === 'Filter').click()`)
 await waitFor(`!!document.querySelector('.filters__clear')`, 'the filter bar')
 check(await ev(`document.querySelector('.filters__clear').disabled`), 'Clear filters is offered with nothing to clear')
+// It opens with one row to fill in, which is only a prompt until it is touched:
+// Apply with it untouched reads every row, and the Filter button stays unmarked.
+await waitFor(`document.querySelectorAll('.filters__row').length === 1`, 'the row the bar opens with')
+check(!(await ev(`!!document.querySelector('.data__dot')`)), 'an untouched row marked the Filter button')
+await ev(`[...document.querySelectorAll('.filters__head .btn')].find(b => b.textContent.trim() === 'Apply').click()`)
+await delay(800)
+check(await ev(`document.querySelector('.data__rows')?.textContent.includes('5 rows')`), 'an untouched row filtered the table')
+check(!(await ev(`document.querySelector('.data__sql').textContent.includes('WHERE')`)), 'an untouched row went into the WHERE')
+await ev(`document.querySelector('.filters__remove').click()`)
+await waitFor(`document.querySelectorAll('.filters__row').length === 0`, 'the opening row removed')
 
 const addFilter = async (column, value) => {
   await ev(`[...document.querySelectorAll('.filters__head .btn')].find(b => b.textContent.trim() === 'Add filter').click()`)

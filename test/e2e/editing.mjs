@@ -271,8 +271,8 @@ await shot('05-after-delete')
 // --- 5. filters through the UI ---------------------------------------------
 await ev(`[...document.querySelectorAll('.data__toolbar .btn')].find(b=>b.textContent.includes('Filter')).click()`)
 await waitFor(`!!document.querySelector('.filters')`, 'filter panel')
-await ev(`[...document.querySelectorAll('.filters .btn')].find(b=>b.textContent.includes('Add filter')).click()`)
-await waitFor(`!!document.querySelector('.filters__row')`, 'filter row')
+// The bar opens with one row ready to fill in.
+await waitFor(`document.querySelectorAll('.filters__row').length === 1`, 'the filter row it opens with')
 // One control at a time, letting Vue flush between them — a real user cannot
 // change three inputs inside a single task, and doing so reads stale props.
 await ev(`
